@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QKI 质押 · 取消质押 / 提取</title>
+<style>
+  :root{
+    --bg:#0e1017; --card:#171a24; --card2:#1e2230; --line:#2a3042;
+    --txt:#e8ebf2; --dim:#8b93a7; --accent:#6f7dff; --accent2:#4b57d6;
+    --ok:#33c37a; --warn:#ffb020; --err:#ff5c5c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:560px;margin:0 auto;padding:20px 16px 60px}
+  header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:8px 0 16px}
+  h1{font-size:20px;margin:0}
+  header .contract{font-size:12px;color:var(--dim)}
+  header a{color:var(--dim);text-decoration:none;border-bottom:1px dotted var(--line)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  .card h2{font-size:13px;letter-spacing:.5px;color:var(--dim);font-weight:600;margin:0 0 12px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid > div{background:var(--card2);border-radius:10px;padding:10px 12px;min-width:0}
+  .grid span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .grid b{display:block;font-size:16px;margin-top:2px;word-break:break-all}
+  .row{display:flex;gap:8px}
+  input{flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);color:var(--txt);
+        border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
+  input:focus{border-color:var(--accent)}
+  button{cursor:pointer;border:0;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:600}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .primary{width:100%;margin-top:10px;background:linear-gradient(180deg,var(--accent),var(--accent2));color:#fff}
+  .ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line)}
+  .hint{font-size:12px;color:var(--dim);margin:10px 0 0}
+  .hint code{background:var(--card2);padding:1px 5px;border-radius:4px;color:#c3c9db}
+  .wallet{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card);
+          border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  #accountBox{display:none;line-height:1.4}
+  .addr{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+  .bal{font-size:12px;color:var(--dim)}
+  .msg{font-size:12px;color:var(--warn);width:100%}
+  details.readonly{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0}
+  details.readonly summary{cursor:pointer;color:var(--dim);font-size:13px}
+  details.readonly .row{margin-top:10px}
+  .unlock-ok{color:var(--ok)}
+  .unlock-wait{color:var(--warn)}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222838;color:#fff;
+         border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:13px;max-width:90vw;
+         opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;word-break:break-all}
+  .toast.show{opacity:1}
+  .txbox{display:none;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0;font-size:13px}
+  .txbox a{color:var(--accent);text-decoration:none;word-break:break-all}
+  .small{display:flex;gap:8px;padding:12px 16px}
+  .small button{flex:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>QKI 质押 · 提取</h1>
+    <div class="contract">合约
+      <a id="contractLink" target="_blank" rel="noopener">加载中…</a>
+    </div>
+  </header>
+
+  <div class="wallet">
+    <button id="connectBtn" class="ghost">连接钱包</button>
+    <div id="accountBox">
+      <div class="addr" id="account">—</div>
+      <div class="bal">QKI 余额：<b id="qkiBal">—</b></div>
+    </div>
+    <div class="msg" id="netMsg"></div>
+  </div>
+
+  <details class="readonly">
+    <summary>不连钱包，按地址查询</summary>
+    <div class="row">
+      <input id="addrInput" placeholder="0x..." spellcheck="false">
+      <button id="queryBtn" class="ghost">查询</button>
+    </div>
+  </details>
+
+  <div class="card">
+    <h2>当前状态</h2>
+    <div class="grid">
+      <div><span>已质押（stakedOf）</span><b id="staked">—</b></div>
+      <div><span>待提取（unstakeOf）</span><b id="unstakeOf">—</b></div>
+      <div><span>解锁时间（unstakeAt + 周期）</span><b id="unlockAt">—</b></div>
+      <div><span>倒计时</span><b id="countdown">—</b></div>
+      <div><span>累计可领收益（rewardAmount）</span><b id="rewardAmt">—</b></div>
+      <div><span>解锁周期</span><b id="duration">—</b></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>第 1 步 · 取消质押（进入锁定期）</h2>
+    <div class="row">
+      <input id="unstakeAmt" inputmode="decimal" placeholder="数量（QKI）" autocomplete="off">
+      <button id="unstakeMax" class="ghost">全部</button>
+    </div>
+    <button id="unstakeBtn" class="primary">取消质押 unstake</button>
+    <p class="hint">取消质押后需要等 <b>30 天</b> 才能提取。注意：再次调用 <code>unstake</code> 会把<b>所有</b>待提取部分的解锁时间一起重置为当前时间。</p>
+  </div>
+
+  <div class="card">
+    <h2>第 2 步 · 提取（到期后）</h2>
+    <div class="row">
+      <input id="withdrawAmt" inputmode="decimal" placeholder="数量（QKI）" autocomplete="off">
+      <button id="withdrawMax" class="ghost">全部</button>
+    </div>
+    <button id="withdrawBtn" class="primary">提取 withdraw</button>
+    <p class="hint">链上要求 <code>unstakeAt + 解锁周期 &lt; 当前时间</code>（严格小于），倒计时归零后再点。</p>
+  </div>
+
+  <div class="card small">
+    <button id="rewardBtn" class="ghost">领取收益 reward</button>
+    <button id="refreshBtn" class="ghost">刷新</button>
+  </div>
+
+  <div class="txbox" id="txBox"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="ethers.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const CFG = {
+    chainId: 20181205,
+    chainIdHex: "0x133f0d5",
+    rpc: "https://rpc1.qkirpc.org",
+    explorer: "https://scan.qki.dev",
+    contract: "0x7678699126B9c3f1eC7ecc70C1Df0f1d2C26c8AE",
+  };
+
+  const ABI = [
+    "function stakedOf(address) view returns (uint256)",
+    "function unstakeOf(address) view returns (uint256)",
+    "function unstakeAt(address) view returns (uint256)",
+    "function unstakeDuration() view returns (uint256)",
+    "function rewardAmount() view returns (uint256)",
+    "function unstake(uint256 amount) returns (bool)",
+    "function withdraw(uint256 amount) returns (bool)",
+    "function reward() returns (bool)",
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const readProvider = new ethers.JsonRpcProvider(CFG.rpc, { chainId: CFG.chainId, name: "qki" }, { staticNetwork: true });
+  const readContract = new ethers.Contract(CFG.contract, ABI, readProvider);
+  const iface = new ethers.Interface(ABI);
+
+  let account = null;       // 当前查询/操作用户
+  let signer = null;        // 已连接钱包的 signer
+  let walletOK = false;
+  let st = { staked: 0n, unstakeOf: 0n, unstakeAt: 0, duration: 0 };
+  let timer = null;
+
+  // ---------- UI 小工具 ----------
+  function toast(msg, ms = 3200) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("show"), ms);
+  }
+  function fmt(x) {
+    try {
+      const s = ethers.formatEther(x);
+      return s.indexOf(".") >= 0 ? s.replace(/\.?0+$/, "") : s;
+    } catch { return String(x); }
+  }
+  function short(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : "—"; }
+  function fmtTime(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function showTx(hash, ok) {
+    const box = $("txBox");
+    box.style.display = "block";
+    box.innerHTML = `<div>交易${ok ? "已确认" : "已发送"}：</div>
+      <a href="${CFG.explorer}/tx/${hash}" target="_blank" rel="noopener">${hash}</a>`;
+  }
+  function errText(e) {
+    const s = (e && (e.shortMessage || e.reason || e.message)) || String(e);
+    if (s.includes("Staking: out of staked")) return "取消质押数量超过已质押余额";
+    if (s.includes("Staking: out of unstake")) return "提取数量超过待提取余额";
+    if (s.includes("Staking: unstake duration")) return "还没到解锁时间（需等 30 天）";
+    if (s.includes("Staking: staked is 0")) return "当前没有质押";
+    if (s.includes("Staking: reward duration")) return "奖励领取间隔（120 秒）未到";
+    if (s.includes("user rejected") || s.includes("ACTION_REJECTED")) return "已取消签名";
+    return s.length > 200 ? s.slice(0, 200) + "…" : s;
+  }
+
+  // ---------- 连接钱包 ----------
+  async function ensureChain() {
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CFG.chainIdHex }] });
+    } catch (e) {
+      if (e && (e.code === 4902 || e.code === -32603)) {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [{
+            chainId: CFG.chainIdHex,
+            chainName: "QKI",
+            nativeCurrency: { name: "QKI", symbol: "QKI", decimals: 18 },
+            rpcUrls: [CFG.rpc],
+            blockExplorerUrls: [CFG.explorer],
+          }],
+        });
+      } else throw e;
+    }
+  }
+
+  async function connect() {
+    if (!window.ethereum) {
+      $("netMsg").textContent = "未检测到钱包扩展（请安装 MetaMask 并添加 QKI 网络），也可以先用下面的「按地址查询」。";
+      return;
+    }
+    try {
+      await ensureChain();
+      const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+      if (!accounts || !accounts.length) return;
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      signer = await provider.getSigner();
+      account = await signer.getAddress();
+      walletOK = true;
+      $("accountBox").style.display = "block";
+      $("account").textContent = account;
+      $("connectBtn").textContent = "已连接 " + short(account);
+      $("connectBtn").classList.add("ghost");
+      $("netMsg").textContent = "";
+      await refresh();
+    } catch (e) {
+      $("netMsg").textContent = "连接失败：" + errText(e);
+    }
+  }
+
+  // ---------- 读取状态 ----------
+  async function refresh() {
+    if (!account) return;
+    try {
+      const [staked, uo, uat, dur, bal] = await Promise.all([
+        readContract.stakedOf(account),
+        readContract.unstakeOf(account),
+        readContract.unstakeAt(account),
+        readContract.unstakeDuration(),
+        readProvider.getBalance(account),
+      ]);
+      st = { staked, unstakeOf: uo, unstakeAt: Number(uat), duration: Number(dur) };
+      $("staked").textContent = fmt(staked) + " QKI";
+      $("unstakeOf").textContent = fmt(uo) + " QKI";
+      $("duration").textContent = (Number(dur) / 86400).toFixed(0) + " 天";
+      $("unlockAt").textContent = uat > 0n ? fmtTime(Number(uat) + Number(dur)) : "—";
+      $("qkiBal").textContent = fmt(bal) + " QKI";
+      try {
+        const data = iface.encodeFunctionData("rewardAmount", []);
+        const ret = await readProvider.call({ to: CFG.contract, data, from: account });
+        const [amt] = iface.decodeFunctionResult("rewardAmount", ret);
+        $("rewardAmt").textContent = fmt(amt) + " QKI";
+      } catch { $("rewardAmt").textContent = "—"; }
+
+      if ($("unstakeAmt").value === "") $("unstakeAmt").placeholder = "数量（可取消 " + fmt(staked) + "）";
+      if ($("withdrawAmt").value === "") $("withdrawAmt").placeholder = "数量（可提取 " + fmt(uo) + "）";
+      tick();
+    } catch (e) {
+      toast("读取失败：" + errText(e));
+    }
+  }
+
+  function tick() {
+    const cd = $("countdown");
+    if (!st.unstakeOf || !st.unstakeAt) { cd.textContent = "—"; cd.className = ""; return; }
+    const unlock = st.unstakeAt + st.duration;
+    const now = Math.floor(Date.now() / 1000);
+    const left = unlock - now;
+    if (left < 0) {
+      cd.textContent = "已解锁，可提取 ✓";
+      cd.className = "unlock-ok";
+      return;
+    }
+    const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600),
+          m = Math.floor(left % 3600 / 60), s = left % 60;
+    cd.textContent = `${d} 天 ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    cd.className = "unlock-wait";
+  }
+  setInterval(tick, 1000);
+
+  // ---------- 写操作 ----------
+  async function send(fn, args) {
+    if (!signer || !walletOK) { toast("请先连接钱包"); return; }
+    const btn = { unstake: $("unstakeBtn"), withdraw: $("withdrawBtn"), reward: $("rewardBtn") }[fn];
+    try {
+      if (btn) btn.disabled = true;
+      const c = new ethers.Contract(CFG.contract, ABI, signer);
+      const tx = await c[fn](...args);
+      showTx(tx.hash, false);
+      toast("已发送，等待确认…");
+      const rc = await tx.wait();
+      showTx(tx.hash, rc && rc.status === 1);
+      toast(rc && rc.status === 1 ? "交易已确认" : "交易失败");
+      await refresh();
+    } catch (e) {
+      toast("失败：" + errText(e));
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function parseAmount(str, max) {
+    str = (str || "").trim();
+    if (!str) { toast("请输入数量"); return null; }
+    let wei;
+    try { wei = ethers.parseEther(str); } catch { toast("数量格式不对"); return null; }
+    if (wei <= 0n) { toast("数量必须大于 0"); return null; }
+    if (max !== undefined && wei > max) { toast("超过可操作余额"); return null; }
+    return wei;
+  }
+
+  // ---------- 事件绑定 ----------
+  $("connectBtn").addEventListener("click", connect);
+  $("refreshBtn").addEventListener("click", refresh);
+
+  $("queryBtn").addEventListener("click", async () => {
+    const a = ($("addrInput").value || "").trim();
+    if (!ethers.isAddress(a)) { toast("地址格式不对"); return; }
+    account = ethers.getAddress(a);
+    signer = null; walletOK = false;
+    $("accountBox").style.display = "block";
+    $("account").textContent = account + "（只读）";
+    $("connectBtn").textContent = "连接钱包";
+    await refresh();
+  });
+
+  $("unstakeMax").addEventListener("click", () => {
+    $("unstakeAmt").value = st.staked > 0n ? fmt(st.staked) : "";
+  });
+  $("withdrawMax").addEventListener("click", () => {
+    $("withdrawAmt").value = st.unstakeOf > 0n ? fmt(st.unstakeOf) : "";
+  });
+
+  $("unstakeBtn").addEventListener("click", async () => {
+    const wei = parseAmount($("unstakeAmt").value, st.staked);
+    if (wei === null) return;
+    await send("unstake", [wei]);
+  });
+
+  $("withdrawBtn").addEventListener("click", async () => {
+    const wei = parseAmount($("withdrawAmt").value, st.unstakeOf);
+    if (wei === null) return;
+    const unlock = st.unstakeAt + st.duration;
+    if (st.unstakeAt && Math.floor(Date.now() / 1000) <= unlock) {
+      toast("尚未解锁，还需等待 " + $("countdown").textContent);
+      return;
+    }
+    await send("withdraw", [wei]);
+  });
+
+  $("rewardBtn").addEventListener("click", async () => {
+    await send("reward", []);
+  });
+
+  if (window.ethereum) {
+    window.ethereum.on && window.ethereum.on("accountsChanged", (accs) => {
+      if (accs && accs.length) { connect(); } else { account = null; signer = null; walletOK = false; }
+    });
+    window.ethereum.on && window.ethereum.on("chainChanged", () => { if (walletOK) connect(); });
+  }
+
+  // ---------- 初始化 ----------
+  $("contractLink").href = `${CFG.explorer}/address/${CFG.contract}`;
+  $("contractLink").textContent = short(CFG.contract);
+  setInterval(() => { if (account) refresh(); }, 20000);
+})();
+</script>
+</body>
+</html>
